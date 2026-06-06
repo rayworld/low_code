@@ -8,7 +8,7 @@ const pool = mysql.createPool({
   database: config.db.database,
   waitForConnections: true,
   connectionLimit: config.db.connectionLimit,
-  charset: 'utf8mb4',
+  charset: 'UTF8MB4',
 })
 
 export default pool

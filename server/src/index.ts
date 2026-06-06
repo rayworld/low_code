@@ -12,6 +12,7 @@ import formRoutes from './routes/forms.js'
 import pageRoutes from './routes/pages.js'
 import dbConnectionRoutes from './routes/dbConnections.js'
 import dataModelingRoutes from './routes/dataModeling.js'
+import { getDynamicRouter, reloadDynamicRoutes } from './routes/DynamicCRUDRouter.js'
 
 const app = express()
 
@@ -29,8 +30,20 @@ app.use('/api/pages', pageRoutes)
 app.use('/api/db-connections', dbConnectionRoutes)
 app.use('/api/data-modeling', dataModelingRoutes)
 
+// Dynamic CRUD routes for data_* tables
+// Uses a middleware wrapper that always delegates to the latest router instance,
+// enabling hot-reload after model saves without server restart.
+app.use('/api/data', (req, res, next) => {
+  getDynamicRouter()(req, res, next)
+})
+
 app.use(errorHandler)
 
-app.listen(config.port, () => {
-  console.log(`Server running on http://localhost:${config.port}`)
-})
+async function start() {
+  await reloadDynamicRoutes()
+  app.listen(config.port, () => {
+    console.log(`Server running on http://localhost:${config.port}`)
+  })
+}
+
+start()

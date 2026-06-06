@@ -75,7 +75,23 @@
       "Bash(kill -9 7240)",
       "Bash(TS_NODE_ESM=true TS_NODE_TRANSPILE_ONLY=true npx ts-node-dev --respawn src/index.ts)",
       "Bash(pkill -f \"tsx\")",
-      "Bash(python3 -c \"import sys,json; d=json.load\\(sys.stdin\\); print\\('tsx' in \\(d.get\\('devDependencies',{}\\) or {}\\).get\\('tsx',''\\) or 'tsx' in \\(d.get\\('dependencies',{}\\) or {}\\)\\)\")"
+      "Bash(python3 -c \"import sys,json; d=json.load\\(sys.stdin\\); print\\('tsx' in \\(d.get\\('devDependencies',{}\\) or {}\\).get\\('tsx',''\\) or 'tsx' in \\(d.get\\('dependencies',{}\\) or {}\\)\\)\")",
+      "Bash(git remote *)",
+      "Bash(git push *)",
+      "Bash(git ls-remote *)",
+      "Bash(git fetch *)",
+      "Bash(git ls-tree *)",
+      "Bash(git merge *)",
+      "Bash(git add *)",
+      "Bash(git commit *)",
+      "Bash(gh repo *)",
+      "Bash(git config *)",
+      "Bash(cmd *)",
+      "Bash(taskkill /F /IM node.exe)",
+      "Bash(taskkill /F /PID 2708)",
+      "Bash(dir /s /b C:\\\\Users\\\\Ryan\\\\Desktop\\\\projects\\\\low_code_platform1\\\\client\\\\src)",
+      "Bash(awk '{print $5}')",
+      "Bash(read pid *)"
     ]
   }
 }

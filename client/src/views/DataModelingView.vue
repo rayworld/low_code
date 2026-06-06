@@ -53,16 +53,38 @@ interface ColumnDef {
 
 const loading = ref(false)
 const tables = ref<UserTable[]>([])
+const entities = ref<any[]>([])
 const search = ref('')
 const currentPage = ref(1)
 const pageSize = ref(20)
 const selectedTableName = ref<string | null>(null)
 const viewMode = ref<'list' | 'detail'>('list')
+const activeListTab = ref<'model' | 'table'>('model')
+const selectedEntityIds = ref<string[]>([])
+
+// Model entity list display
+const entitiesForDisplay = computed(() => {
+  let list = entities.value
+  if (search.value) {
+    const q = search.value.toLowerCase()
+    list = list.filter((e: any) =>
+      e.name.toLowerCase().includes(q) ||
+      (e.displayName || '').toLowerCase().includes(q) ||
+      (e.description || '').toLowerCase().includes(q)
+    )
+  }
+  return list
+})
+
+const paginatedEntities = computed(() => {
+  const start = (currentPage.value - 1) * pageSize.value
+  return entitiesForDisplay.value.slice(start, start + pageSize.value)
+})
 
 // Table list selection
 const tablesForDisplay = computed(() => {
   let list = tables.value
-  if (search.value) {
+  if (search.value && activeListTab.value === 'table') {
     const q = search.value.toLowerCase()
     list = list.filter((t) =>
       t.table_name.toLowerCase().includes(q) ||
@@ -167,7 +189,114 @@ const showDecimals = computed(() => typesWithDecimals.has(columnForm.type))
 // Generated SQL preview
 const generatedSql = ref('')
 
-// ── Table CRUD ─────────────────────────────────────────────────────
+// ── Data CRUD ─────────────────────────────────────────────────────
+
+// Entity CRUD dialog
+const entityDialogVisible = ref(false)
+const entityDialogTitle = ref('')
+const entityFormRef = ref()
+const entityForm = reactive({
+  name: '',
+  displayName: '',
+  description: '',
+})
+const editingEntityId = ref<string | null>(null)
+
+const entityFormRules = {
+  name: [
+    { required: true, message: '请输入名称', trigger: 'blur' },
+    { pattern: /^[a-zA-Z_][a-zA-Z0-9_]*$/, message: '只能包含字母、数字和下划线，且不能以数字开头', trigger: 'blur' },
+  ],
+}
+
+function openCreateEntity() {
+  window.location.href = '/data-modeling/designer'
+}
+
+function openEditEntity(entity: any) {
+  window.location.href = `/data-modeling/designer/${entity.id}`
+}
+
+async function handleSaveEntity() {
+  if (!entityFormRef.value) return
+  const valid = await entityFormRef.value.validate().catch(() => false)
+  if (!valid) return
+
+  try {
+    if (editingEntityId.value) {
+      await api.put(`/data-modeling/entities/${editingEntityId.value}`, {
+        name: entityForm.name,
+        displayName: entityForm.displayName || null,
+        description: entityForm.description || null,
+      })
+      ElMessage.success('模型已更新')
+    } else {
+      await api.post('/data-modeling/entities', {
+        name: entityForm.name,
+        displayName: entityForm.displayName || null,
+        description: entityForm.description || null,
+      })
+      ElMessage.success('模型已创建')
+    }
+    entityDialogVisible.value = false
+    await fetchEntities()
+  } catch {
+    // handled by interceptor
+  }
+}
+
+async function handleDeleteEntity(id: string, name: string) {
+  try {
+    await ElMessageBox.confirm(
+      `确定要删除模型「${name}」吗？其下的所有字段和关系将被级联删除！`,
+      '确认删除',
+      { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' }
+    )
+    await api.delete(`/data-modeling/entities/${id}`)
+    ElMessage.success('模型已删除')
+    await fetchEntities()
+  } catch {
+    // cancelled
+  }
+}
+
+function handleEditSelectedEntity() {
+  if (selectedEntityIds.value.length === 1) {
+    const entity = entities.value.find((e: any) => e.id === selectedEntityIds.value[0])
+    if (entity) openEditEntity(entity)
+  }
+}
+
+async function handleBatchDeleteEntity() {
+  if (selectedEntityIds.value.length === 0) {
+    ElMessage.warning('请选择要删除的模型')
+    return
+  }
+  try {
+    await ElMessageBox.confirm(
+      `确定要删除选中的 ${selectedEntityIds.value.length} 个模型吗？其下的所有字段和关系将被级联删除！`,
+      '确认',
+      { type: 'warning' }
+    )
+    for (const id of selectedEntityIds.value) {
+      await api.delete(`/data-modeling/entities/${id}`)
+    }
+    ElMessage.success('模型已删除')
+    selectedEntityIds.value = []
+    await fetchEntities()
+  } catch {
+    // cancelled
+  }
+}
+
+async function fetchEntities() {
+  try {
+    const res = await api.get('/data-modeling/entities')
+    entities.value = res.data
+  } catch {
+    entities.value = []
+  }
+}
 
 async function fetchTables() {
   loading.value = true
@@ -482,7 +611,10 @@ watch(dataPageSize, () => {
   if (selectedTableName.value) fetchTableData(selectedTableName.value)
 })
 
-onMounted(() => { fetchTables() })
+onMounted(() => {
+  fetchEntities()
+  fetchTables()
+})
 </script>
 
 <template>
@@ -496,20 +628,55 @@ onMounted(() => { fetchTables() })
           </div>
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
             <div style="display: flex; align-items: center; gap: 8px">
-              <el-button type="primary" size="small" @click="openCreateDialog">
-                <el-icon><Plus /></el-icon>
-                新建表
+              <el-button-group>
+                <el-button
+                  :type="activeListTab === 'model' ? 'primary' : 'default'"
+                  size="small"
+                  @click="activeListTab = 'model'"
+                >
+                  <el-icon><Coin /></el-icon> 数据模型
+                </el-button>
+                <el-button
+                  :type="activeListTab === 'table' ? 'primary' : 'default'"
+                  size="small"
+                  @click="activeListTab = 'table'"
+                >
+                  <el-icon><Grid /></el-icon> 物理表
+                </el-button>
+              </el-button-group>
+              <el-button v-if="activeListTab === 'model'" type="primary" size="small" @click="openCreateEntity">
+                <el-icon><Plus /></el-icon> 新建
               </el-button>
-              <el-button size="small" @click="fetchTables">
-                <el-icon><Refresh /></el-icon>
-                刷新
+              <el-button
+                v-if="activeListTab === 'model'"
+                type="warning"
+                size="small"
+                :disabled="selectedEntityIds.length !== 1"
+                @click="handleEditSelectedEntity"
+              >
+                <el-icon><Edit /></el-icon> 编辑
+              </el-button>
+              <el-button
+                v-if="activeListTab === 'model'"
+                type="danger"
+                size="small"
+                :disabled="selectedEntityIds.length === 0"
+                @click="handleBatchDeleteEntity"
+              >
+                <el-icon><Delete /></el-icon> 删除
+              </el-button>
+              <el-button v-if="activeListTab === 'table'" type="primary" size="small" @click="openCreateDialog">
+                <el-icon><Plus /></el-icon> 新建
+              </el-button>
+              <el-button size="small" @click="fetchEntities(); fetchTables();">
+                <el-icon><Refresh /></el-icon> 刷新
               </el-button>
             </div>
             <el-input
               v-model="search"
-              placeholder="搜索表名/注释..."
+              :placeholder="activeListTab === 'model' ? '搜索模型...' : '搜索表名...'"
               clearable
-              style="width: 260px"
+              style="width: 220px"
               :prefix-icon="'Search'"
               size="small"
             />
@@ -517,37 +684,115 @@ onMounted(() => { fetchTables() })
         </div>
       </template>
 
-      <el-table
-        :data="paginatedTables"
-        border
-        stripe
-        v-loading="loading"
-        @row-click="(row: UserTable) => selectTable(row.table_name)"
-        style="cursor: pointer"
-      >
-        <el-table-column prop="table_name" label="表名" min-width="180">
-          <template #default="{ row }">
-            <el-link type="primary" :underline="false">{{ row.table_name }}</el-link>
-          </template>
-        </el-table-column>
-        <el-table-column prop="table_comment" label="注释" min-width="200">
-          <template #default="{ row }">{{ row.table_comment || '-' }}</template>
-        </el-table-column>
-        <el-table-column prop="engine" label="引擎" width="100" />
-        <el-table-column prop="table_rows" label="行数" width="80" align="right" />
-        <el-table-column prop="create_time" label="创建时间" width="170" />
-      </el-table>
+      <!-- ── Model Entity List ── -->
+      <template v-if="activeListTab === 'model'">
+        <el-table
+          :data="paginatedEntities"
+          border
+          stripe
+          v-loading="loading"
+          @selection-change="(val: any[]) => selectedEntityIds = val.map((v: any) => v.id)"
+          @row-dblclick="(row: any) => openEditEntity(row)"
+        >
+          <el-table-column type="selection" width="50" />
+          <el-table-column label="实体名" min-width="160">
+            <template #default="{ row }">
+              <div style="display: flex; align-items: center; gap: 6px">
+                <el-icon color="#409eff"><Coin /></el-icon>
+                <span>{{ row.displayName || row.name }}</span>
+              </div>
+            </template>
+          </el-table-column>
+          <el-table-column prop="name" label="表名" width="130" />
+          <el-table-column label="字段数" width="80" align="center">
+            <template #default="{ row }">
+              <el-tag size="small" type="info">{{ row.fieldCount ?? 0 }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="关系数" width="80" align="center">
+            <template #default="{ row }">
+              <el-tag size="small" type="warning">{{ row.relationshipCount ?? 0 }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="description" label="描述" min-width="200">
+            <template #default="{ row }">{{ row.description || '-' }}</template>
+          </el-table-column>
+          <el-table-column label="创建时间" width="170">
+            <template #default="{ row }">{{ row.createdAt ? new Date(row.createdAt).toLocaleString('zh-CN') : '-' }}</template>
+          </el-table-column>
+        </el-table>
 
-      <div style="display: flex; justify-content: flex-end; margin-top: 16px">
-        <el-pagination
-          v-model:current-page="currentPage"
-          v-model:page-size="pageSize"
-          :total="tablesForDisplay.length"
-          :page-sizes="[10, 20, 50, 100]"
-          layout="total, sizes, prev, pager, next, jumper"
-        />
-      </div>
+        <div v-if="entities.length === 0 && !loading" style="text-align: center; padding: 40px; color: #909399">
+          <el-icon :size="32" color="#dcdfe6"><Coin /></el-icon>
+          <p style="margin-top: 8px">暂无数据模型，点击左上角「新建」创建</p>
+        </div>
+
+        <div v-if="entitiesForDisplay.length > 0" style="display: flex; justify-content: flex-end; margin-top: 16px">
+          <el-pagination
+            v-model:current-page="currentPage"
+            v-model:page-size="pageSize"
+            :total="entitiesForDisplay.length"
+            :page-sizes="[10, 20, 50, 100]"
+            layout="total, sizes, prev, pager, next, jumper"
+          />
+        </div>
+      </template>
+
+      <!-- ── Physical Table List ── -->
+      <template v-if="activeListTab === 'table'">
+        <el-table
+          :data="paginatedTables"
+          border
+          stripe
+          v-loading="loading"
+          @row-click="(row: UserTable) => selectTable(row.table_name)"
+          style="cursor: pointer"
+        >
+          <el-table-column prop="table_name" label="表名" min-width="180">
+            <template #default="{ row }">
+              <el-link type="primary" :underline="false">{{ row.table_name }}</el-link>
+            </template>
+          </el-table-column>
+          <el-table-column prop="table_comment" label="注释" min-width="200">
+            <template #default="{ row }">{{ row.table_comment || '-' }}</template>
+          </el-table-column>
+          <el-table-column prop="engine" label="引擎" width="100" />
+          <el-table-column prop="table_rows" label="行数" width="80" align="right" />
+          <el-table-column prop="create_time" label="创建时间" width="170" />
+        </el-table>
+
+        <div style="display: flex; justify-content: flex-end; margin-top: 16px">
+          <el-pagination
+            v-model:current-page="currentPage"
+            v-model:page-size="pageSize"
+            :total="tablesForDisplay.length"
+            :page-sizes="[10, 20, 50, 100]"
+            layout="total, sizes, prev, pager, next, jumper"
+          />
+        </div>
+      </template>
     </el-card>
+
+    <!-- Entity Create/Edit Dialog -->
+    <el-dialog v-model="entityDialogVisible" :title="entityDialogTitle" width="420px" :close-on-click-modal="false">
+      <el-form ref="entityFormRef" :model="entityForm" :rules="entityFormRules" label-width="80px" size="small">
+        <el-form-item label="名称" prop="name">
+          <el-input v-model="entityForm.name" placeholder="如 customer" />
+        </el-form-item>
+        <el-form-item label="显示名">
+          <el-input v-model="entityForm.displayName" placeholder="如 客户" />
+        </el-form-item>
+        <el-form-item label="描述">
+          <el-input v-model="entityForm.description" type="textarea" :rows="3" placeholder="模型描述" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="entityDialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="handleSaveEntity">
+          {{ editingEntityId ? '保存' : '创建' }}
+        </el-button>
+      </template>
+    </el-dialog>
 
     <!-- Create Table Dialog -->
     <el-dialog v-model="createDialogVisible" title="新建表" width="700px" :close-on-click-modal="false">

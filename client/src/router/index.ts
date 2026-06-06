@@ -54,6 +54,11 @@ const router = createRouter({
           component: () => import('../views/DataModelingView.vue'),
         },
         {
+          path: 'data-modeling/designer/:id?',
+          name: 'DataModelDesigner',
+          component: () => import('../views/ModelDesignerView.vue'),
+        },
+        {
           path: 'system/audit-log',
           name: 'AuditLog',
           component: () => import('../views/system/AuditLogView.vue'),
